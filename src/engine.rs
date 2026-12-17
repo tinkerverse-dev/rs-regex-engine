@@ -1,0 +1,76 @@
+use crate::dfa::Dfa;
+use crate::nfa::Nfa;
+use crate::parser::parse_regex;
+
+/// Compiled regular expression backed by Thompson NFA and optional ASCII DFA.
+#[derive(Debug, Clone)]
+pub struct Regex {
+    nfa: Nfa,
+    dfa: Option<Dfa>,
+}
+
+impl Regex {
+    pub fn compile(pattern: &str) -> Result<Self, String> {
+        let ast = parse_regex(pattern)?;
+        let nfa = Nfa::from_expr(&ast);
+        let dfa = Dfa::compile(&ast);
+        Ok(Self { nfa, dfa })
+    }
+
+    pub fn is_match(&self, input: &str) -> bool {
+        self.find(input).is_some()
+    }
+
+    pub fn is_match_dfa(&self, input: &str) -> bool {
+        if let Some(ref dfa) = self.dfa {
+            if let Some(res) = dfa.is_match(input) {
+                return res;
+            }
+        }
+        self.is_match(input)
+    }
+
+    pub fn dfa_state_count(&self) -> Option<usize> {
+        self.dfa.as_ref().map(Dfa::num_states)
+    }
+
+    pub fn find(&self, input: &str) -> Option<(usize, usize)> {
+        let chars: Vec<(usize, char)> = input.char_indices().collect();
+        let (s_idx, e_idx) = self.nfa.search_first_from(&chars, 0)?;
+        let start_byte = if s_idx < chars.len() {
+            chars[s_idx].0
+        } else {
+            input.len()
+        };
+        let end_byte = if e_idx < chars.len() {
+            chars[e_idx].0
+        } else {
+            input.len()
+        };
+        Some((start_byte, end_byte))
+    }
+
+    pub fn find_all(&self, input: &str) -> Vec<(usize, usize)> {
+        let chars: Vec<(usize, char)> = input.char_indices().collect();
+        let mut out = Vec::new();
+        let mut idx = 0;
+        while idx <= chars.len() {
+            let Some((s_idx, e_idx)) = self.nfa.search_first_from(&chars, idx) else {
+                break;
+            };
+            let start_byte = if s_idx < chars.len() {
+                chars[s_idx].0
+            } else {
+                input.len()
+            };
+            let end_byte = if e_idx < chars.len() {
+                chars[e_idx].0
+            } else {
+                input.len()
+            };
+            out.push((start_byte, end_byte));
+            idx = if e_idx > s_idx { e_idx } else { s_idx + 1 };
+        }
+        out
+    }
+}

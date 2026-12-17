@@ -1,0 +1,8 @@
+[package]
+name = "rs-regex-engine"
+version = "0.1.0"
+edition = "2021"
+description = "Thompson NFA and subset-construction DFA regular expression engine in pure Rust"
+license = "MIT"
+
+[dependencies]
