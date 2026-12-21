@@ -74,3 +74,59 @@ impl Regex {
         out
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::Regex;
+
+    #[test]
+    fn nfa_and_dfa_match_equivalently_on_edge_cases() {
+        let patterns = [
+            "",
+            "^$",
+            "^",
+            "$",
+            "a*",
+            "^a*$",
+            "a*$",
+            "^a*",
+            "(a|b)*abb",
+            r"^\D+\d+\S$",
+            r"[\]\-]+",
+            "cat|dog|bird",
+            "^a|b$",
+            "a|ab",
+            r"foo\nbar",
+        ];
+        let inputs = [
+            "", "a", "aaa", "b", "ab", "abb", "babba", "xyz99!", "123", "]--]", "my bird",
+            "foo\nbar", "fooXbar",
+        ];
+
+        for pat in patterns {
+            let re = Regex::compile(pat).unwrap();
+            for input in inputs {
+                assert_eq!(
+                    re.is_match(input),
+                    re.is_match_dfa(input),
+                    "NFA vs DFA mismatch for pattern={pat:?} input={input:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn find_and_find_all_handle_utf8_and_zero_length_matches() {
+        let re = Regex::compile("café").unwrap();
+        let text = "a café and café!";
+        let spans = re.find_all(text);
+        let parts: Vec<&str> = spans.iter().map(|&(s, e)| &text[s..e]).collect();
+        assert_eq!(parts, vec!["café", "café"]);
+
+        let empty_re = Regex::compile("a*").unwrap();
+        assert_eq!(
+            empty_re.find_all("aba"),
+            vec![(0, 1), (1, 1), (2, 3), (3, 3)]
+        );
+    }
+}

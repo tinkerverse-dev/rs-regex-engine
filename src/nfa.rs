@@ -281,3 +281,32 @@ fn build_fragment(expr: &Expr, states: &mut Vec<Vec<Edge>>) -> (usize, usize) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::Nfa;
+    use crate::parser::parse_regex;
+
+    fn search_str(pat: &str, text: &str) -> Option<(usize, usize)> {
+        let ast = parse_regex(pat).unwrap();
+        let nfa = Nfa::from_expr(&ast);
+        let chars: Vec<(usize, char)> = text.char_indices().collect();
+        nfa.search_first_from(&chars, 0)
+    }
+
+    #[test]
+    fn leftmost_longest_prefers_earlier_start_even_when_later_finishes_first() {
+        assert_eq!(search_str("abc|b", "abc"), Some((0, 3)));
+        assert_eq!(search_str("abcd|bc", "xabcd"), Some((1, 5)));
+        assert_eq!(search_str("a|ab", "ab"), Some((0, 2)));
+    }
+
+    #[test]
+    fn handles_empty_matches_epsilon_loops_and_anchors() {
+        assert_eq!(search_str("", ""), Some((0, 0)));
+        assert_eq!(search_str("^$", ""), Some((0, 0)));
+        assert_eq!(search_str("^$", "x"), None);
+        assert_eq!(search_str("(a*)*", "aaa"), Some((0, 3)));
+        assert_eq!(search_str("()*", "x"), Some((0, 0)));
+    }
+}

@@ -101,14 +101,35 @@ impl<'a> Parser<'a> {
                     .ok_or_else(|| "trailing backslash in regex".to_string())?;
                 match esc {
                     'd' => Ok(Expr::Class(CharClass::Digit)),
+                    'D' => Ok(Expr::Class(CharClass::NotDigit)),
                     'w' => Ok(Expr::Class(CharClass::Word)),
+                    'W' => Ok(Expr::Class(CharClass::NotWord)),
                     's' => Ok(Expr::Class(CharClass::Space)),
+                    'S' => Ok(Expr::Class(CharClass::NotSpace)),
+                    'n' => Ok(Expr::Class(CharClass::Literal('\n'))),
+                    't' => Ok(Expr::Class(CharClass::Literal('\t'))),
+                    'r' => Ok(Expr::Class(CharClass::Literal('\r'))),
                     other => Ok(Expr::Class(CharClass::Literal(other))),
                 }
             }
             '*' | '+' | '?' => Err(format!("dangling quantifier '{c}'")),
             literal => Ok(Expr::Class(CharClass::Literal(literal))),
         }
+    }
+
+    fn parse_class_char(&mut self, first: char) -> Result<char, String> {
+        if first != '\\' {
+            return Ok(first);
+        }
+        let esc = self
+            .next()
+            .ok_or_else(|| "trailing backslash in character class".to_string())?;
+        Ok(match esc {
+            'n' => '\n',
+            't' => '\t',
+            'r' => '\r',
+            other => other,
+        })
     }
 
     fn parse_char_class(&mut self) -> Result<Expr, String> {
@@ -121,16 +142,18 @@ impl<'a> Parser<'a> {
         let mut ranges = Vec::new();
         let mut closed = false;
 
-        while let Some(c) = self.next() {
-            if c == ']' && (!chars.is_empty() || !ranges.is_empty()) {
+        while let Some(raw_c) = self.next() {
+            if raw_c == ']' && (!chars.is_empty() || !ranges.is_empty()) {
                 closed = true;
                 break;
             }
+            let c = self.parse_class_char(raw_c)?;
             if self.peek() == Some('-') && self.chars.get(self.pos + 1).is_some_and(|&n| n != ']') {
                 self.next();
-                let hi = self
+                let raw_hi = self
                     .next()
                     .ok_or_else(|| "unterminated character class range".to_string())?;
+                let hi = self.parse_class_char(raw_hi)?;
                 if hi < c {
                     return Err(format!("reversed range {c}-{hi}"));
                 }
@@ -161,4 +184,42 @@ pub fn parse_regex(pattern: &str) -> Result<Expr, String> {
         ));
     }
     Ok(expr)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_regex;
+    use crate::ast::{CharClass, Expr};
+
+    #[test]
+    fn parses_empty_alternation_escapes_and_class_escapes() {
+        assert_eq!(parse_regex("").unwrap(), Expr::Empty);
+        assert_eq!(
+            parse_regex(r"\n\t\D\W\S").unwrap(),
+            Expr::Concat(vec![
+                Expr::Class(CharClass::Literal('\n')),
+                Expr::Class(CharClass::Literal('\t')),
+                Expr::Class(CharClass::NotDigit),
+                Expr::Class(CharClass::NotWord),
+                Expr::Class(CharClass::NotSpace),
+            ])
+        );
+        assert_eq!(
+            parse_regex(r"[\]\-\\]").unwrap(),
+            Expr::Class(CharClass::Set {
+                negated: false,
+                ranges: vec![],
+                chars: vec![']', '-', '\\'],
+            })
+        );
+    }
+
+    #[test]
+    fn rejects_all_malformed_regex_constructs() {
+        for bad in [
+            "(abc", "abc)", "[a-z", "[z-a]", "[]", "[^]", "*", "+", "?", "a|*", "abc\\", r"[a\]",
+        ] {
+            assert!(parse_regex(bad).is_err(), "expected error for {bad}");
+        }
+    }
 }

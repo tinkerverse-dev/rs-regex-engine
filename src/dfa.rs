@@ -131,12 +131,38 @@ fn contains_anchor(expr: &Expr) -> bool {
             CharClass::Any
             | CharClass::Literal(_)
             | CharClass::Digit
+            | CharClass::NotDigit
             | CharClass::Word
+            | CharClass::NotWord
             | CharClass::Space
+            | CharClass::NotSpace
             | CharClass::Set { .. },
         ) => false,
         Expr::Concat(parts) => parts.iter().any(contains_anchor),
         Expr::Alt(a, b) => contains_anchor(a) || contains_anchor(b),
         Expr::Repeat { inner, .. } => contains_anchor(inner),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Dfa;
+    use crate::parser::parse_regex;
+
+    #[test]
+    fn compiles_anchored_and_unanchored_patterns_and_skips_mid_anchors() {
+        let dfa = Dfa::compile(&parse_regex("^ab+$").unwrap()).unwrap();
+        assert_eq!(dfa.is_match("abbb"), Some(true));
+        assert_eq!(dfa.is_match("xabbb"), Some(false));
+        assert_eq!(dfa.is_match("abbbx"), Some(false));
+        // Non-ASCII input returns None so Regex falls back to NFA.
+        assert_eq!(dfa.is_match("abé"), None);
+
+        let end_only = Dfa::compile(&parse_regex("ab$").unwrap()).unwrap();
+        assert_eq!(end_only.is_match("zzab"), Some(true));
+        assert_eq!(end_only.is_match("zzabc"), Some(false));
+
+        // Mid-pattern anchors inside alternation fall back to NFA.
+        assert!(Dfa::compile(&parse_regex("^a|b$").unwrap()).is_none());
     }
 }

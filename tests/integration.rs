@@ -1,3 +1,4 @@
+use std::process::Command;
 use std::time::{Duration, Instant};
 
 use rs_regex_engine::parser::parse_regex;
@@ -9,6 +10,8 @@ fn parser_rejects_malformed_patterns() {
     assert!(parse_regex("[a-z").is_err());
     assert!(parse_regex("*abc").is_err());
     assert!(parse_regex("abc\\").is_err());
+    assert!(parse_regex("[z-a]").is_err());
+    assert!(parse_regex("abc)").is_err());
 }
 
 #[test]
@@ -22,6 +25,8 @@ fn nfa_and_dfa_agree_across_operators_and_classes() {
         ("cat|dog", "my dog runs", true),
         ("[a-f0-9]+", "deadbeef99", true),
         ("[a-f0-9]+", "xyz", false),
+        (r"^\D+\S+$", "abc_!@#", true),
+        (r"a\tb\nc", "a\tb\nc", true),
     ];
 
     for (pat, input, expected) in cases {
@@ -71,4 +76,24 @@ fn pathological_redos_pattern_runs_in_linear_time() {
         elapsed < Duration::from_millis(500),
         "expected linear time matching (<500ms), got {elapsed:?}"
     );
+}
+
+#[test]
+fn cli_binary_reports_spans_and_exit_codes() {
+    let bin = env!("CARGO_BIN_EXE_rs-regex-engine");
+
+    let ok = Command::new(bin)
+        .args([r"\d+", "v12 and v345"])
+        .output()
+        .unwrap();
+    assert_eq!(ok.status.code(), Some(0));
+    let stdout = String::from_utf8(ok.stdout).unwrap();
+    assert!(stdout.contains("1..3: 12"));
+    assert!(stdout.contains("9..12: 345"));
+
+    let miss = Command::new(bin).args(["xyz", "abc"]).output().unwrap();
+    assert_eq!(miss.status.code(), Some(1));
+
+    let err = Command::new(bin).args(["(bad", "abc"]).output().unwrap();
+    assert_eq!(err.status.code(), Some(2));
 }
