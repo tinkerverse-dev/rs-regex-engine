@@ -117,18 +117,24 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn parse_class_char(&mut self, first: char) -> Result<char, String> {
+    fn parse_class_atom(&mut self, first: char) -> Result<Result<char, CharClass>, String> {
         if first != '\\' {
-            return Ok(first);
+            return Ok(Ok(first));
         }
         let esc = self
             .next()
             .ok_or_else(|| "trailing backslash in character class".to_string())?;
         Ok(match esc {
-            'n' => '\n',
-            't' => '\t',
-            'r' => '\r',
-            other => other,
+            'd' => Err(CharClass::Digit),
+            'D' => Err(CharClass::NotDigit),
+            'w' => Err(CharClass::Word),
+            'W' => Err(CharClass::NotWord),
+            's' => Err(CharClass::Space),
+            'S' => Err(CharClass::NotSpace),
+            'n' => Ok('\n'),
+            't' => Ok('\t'),
+            'r' => Ok('\r'),
+            other => Ok(other),
         })
     }
 
@@ -140,26 +146,35 @@ impl<'a> Parser<'a> {
         }
         let mut chars = Vec::new();
         let mut ranges = Vec::new();
+        let mut shorthands = Vec::new();
         let mut closed = false;
 
         while let Some(raw_c) = self.next() {
-            if raw_c == ']' && (!chars.is_empty() || !ranges.is_empty()) {
+            if raw_c == ']' && (!chars.is_empty() || !ranges.is_empty() || !shorthands.is_empty()) {
                 closed = true;
                 break;
             }
-            let c = self.parse_class_char(raw_c)?;
-            if self.peek() == Some('-') && self.chars.get(self.pos + 1).is_some_and(|&n| n != ']') {
-                self.next();
-                let raw_hi = self
-                    .next()
-                    .ok_or_else(|| "unterminated character class range".to_string())?;
-                let hi = self.parse_class_char(raw_hi)?;
-                if hi < c {
-                    return Err(format!("reversed range {c}-{hi}"));
+            match self.parse_class_atom(raw_c)? {
+                Err(sh) => shorthands.push(sh),
+                Ok(c) => {
+                    if self.peek() == Some('-')
+                        && self.chars.get(self.pos + 1).is_some_and(|&n| n != ']')
+                    {
+                        self.next();
+                        let raw_hi = self
+                            .next()
+                            .ok_or_else(|| "unterminated character class range".to_string())?;
+                        let Ok(hi) = self.parse_class_atom(raw_hi)? else {
+                            return Err("shorthand class cannot be a range endpoint".to_string());
+                        };
+                        if hi < c {
+                            return Err(format!("reversed range {c}-{hi}"));
+                        }
+                        ranges.push((c, hi));
+                    } else {
+                        chars.push(c);
+                    }
                 }
-                ranges.push((c, hi));
-            } else {
-                chars.push(c);
             }
         }
         if !closed {
@@ -169,6 +184,7 @@ impl<'a> Parser<'a> {
             negated,
             ranges,
             chars,
+            shorthands,
         }))
     }
 }
@@ -210,6 +226,7 @@ mod tests {
                 negated: false,
                 ranges: vec![],
                 chars: vec![']', '-', '\\'],
+                shorthands: vec![],
             })
         );
     }
@@ -218,6 +235,7 @@ mod tests {
     fn rejects_all_malformed_regex_constructs() {
         for bad in [
             "(abc", "abc)", "[a-z", "[z-a]", "[]", "[^]", "*", "+", "?", "a|*", "abc\\", r"[a\]",
+            r"[a-\d]",
         ] {
             assert!(parse_regex(bad).is_err(), "expected error for {bad}");
         }

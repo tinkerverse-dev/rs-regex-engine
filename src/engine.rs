@@ -97,6 +97,9 @@ mod tests {
             "^a|b$",
             "a|ab",
             r"foo\nbar",
+            r"[\d_]+",
+            r"^[\w-]+$",
+            r"[^\d]+",
         ];
         let inputs = [
             "", "a", "aaa", "b", "ab", "abb", "babba", "xyz99!", "123", "]--]", "my bird",

@@ -12,6 +12,7 @@ pub enum CharClass {
         negated: bool,
         ranges: Vec<(char, char)>,
         chars: Vec<char>,
+        shorthands: Vec<CharClass>,
     },
 }
 
@@ -30,10 +31,14 @@ impl CharClass {
                 negated,
                 ranges,
                 chars,
+                shorthands,
             } => {
                 let mut hit = chars.contains(&ch);
                 if !hit {
                     hit = ranges.iter().any(|(lo, hi)| ch >= *lo && ch <= *hi);
+                }
+                if !hit {
+                    hit = shorthands.iter().any(|sh| sh.matches(ch));
                 }
                 if *negated {
                     !hit
@@ -79,6 +84,7 @@ mod tests {
             negated: true,
             ranges: vec![('0', '9')],
             chars: vec!['x'],
+            shorthands: vec![],
         };
         assert!(!negated_set.matches('5'));
         assert!(!negated_set.matches('x'));
