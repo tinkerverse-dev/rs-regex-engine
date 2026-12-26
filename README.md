@@ -1,5 +1,8 @@
 # rs-regex-engine
 
+[![CI](https://github.com/tinkerverse-dev/rs-regex-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/tinkerverse-dev/rs-regex-engine/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 A regular expression engine implemented from scratch in pure Rust (`std` only, zero external crates) using Thompson NFA construction and subset-construction DFA compilation. Because neither simulator uses backtracking, pathological inputs such as `(a+)+b` against 10,000 repeated `'a'` characters finish in linear time with zero ReDoS blowup.
 
 ## Architecture
